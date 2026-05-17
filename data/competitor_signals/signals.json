@@ -1,0 +1,21 @@
+{
+  "signals": [
+    {
+      "competitor": "Northstar EV",
+      "theme": "Practical family electrification",
+      "channel_usage": ["paid social", "online video", "search"],
+      "creative_angle": "Shows everyday city routines with low-friction charging moments.",
+      "timing": "spring seasonal push",
+      "takeaway": "Practicality-led proof appears stronger than abstract sustainability framing."
+    },
+    {
+      "competitor": "Avenue Auto",
+      "theme": "Compact mobility for urban parents",
+      "channel_usage": ["creator partnerships", "paid social"],
+      "creative_angle": "Creator-led demonstrations focus on storage, safety, and school-run convenience.",
+      "timing": "back-to-school ramp",
+      "takeaway": "Lifestyle creators are being used to make compact family vehicles feel credible and approachable."
+    }
+  ]
+}
+

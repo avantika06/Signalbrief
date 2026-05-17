@@ -1,0 +1,45 @@
+[project]
+name = "signalbrief"
+version = "0.1.0"
+description = "Local-first creative strategy intelligence agent built for the 10kr take-home assessment."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "chromadb>=0.5.0",
+  "fastapi>=0.115.0",
+  "langchain>=0.3.0",
+  "langchain-community>=0.3.0",
+  "langchain-ollama>=0.2.0",
+  "langgraph>=0.2.0",
+  "pydantic>=2.9.0",
+  "pydantic-settings>=2.5.0",
+  "typer>=0.12.5",
+  "uvicorn>=0.31.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.0",
+  "ruff>=0.6.0",
+]
+observability = [
+  "langfuse>=2.50.0",
+]
+remote = [
+  "tavily-python>=0.5.0",
+  "notion-client>=2.2.1",
+]
+
+[project.scripts]
+signalbrief = "app.cli:app"
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"

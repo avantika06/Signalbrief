@@ -1,0 +1,13 @@
+.venv/
+__pycache__/
+.pytest_cache/
+.qdrant_storage/
+.chroma/
+.env
+
+frontend/node_modules/
+frontend/dist/
+
+data/chroma/
+data/outputs/
+docs/

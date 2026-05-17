@@ -1,0 +1,2 @@
+"""SignalBrief application package."""
+

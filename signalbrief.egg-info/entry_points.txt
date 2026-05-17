@@ -1,0 +1,2 @@
+[console_scripts]
+signalbrief = app.cli:app

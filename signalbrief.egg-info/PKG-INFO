@@ -1,0 +1,75 @@
+Metadata-Version: 2.4
+Name: signalbrief
+Version: 0.1.0
+Summary: Local-first creative strategy intelligence agent built for the 10kr take-home assessment.
+Requires-Python: >=3.11
+Description-Content-Type: text/markdown
+Requires-Dist: chromadb>=0.5.0
+Requires-Dist: fastapi>=0.115.0
+Requires-Dist: langchain>=0.3.0
+Requires-Dist: langchain-community>=0.3.0
+Requires-Dist: langchain-ollama>=0.2.0
+Requires-Dist: langgraph>=0.2.0
+Requires-Dist: pydantic>=2.9.0
+Requires-Dist: pydantic-settings>=2.5.0
+Requires-Dist: typer>=0.12.5
+Requires-Dist: uvicorn>=0.31.0
+Provides-Extra: dev
+Requires-Dist: pytest>=8.3.0; extra == "dev"
+Requires-Dist: ruff>=0.6.0; extra == "dev"
+Provides-Extra: observability
+Requires-Dist: langfuse>=2.50.0; extra == "observability"
+Provides-Extra: remote
+Requires-Dist: tavily-python>=0.5.0; extra == "remote"
+Requires-Dist: notion-client>=2.2.1; extra == "remote"
+
+# SignalBrief
+
+SignalBrief is a local-first AI agent that converts a campaign request into a strategy brief by combining internal knowledge-base retrieval with a competitive scan and a publish action.
+
+This project is designed for the 10kr AI Agent Engineer take-home assessment and intentionally emphasizes:
+
+- fully local execution
+- autonomous RAG vs tool-use decisions
+- clean, testable Python architecture
+- a simple demo path that shows both retrieval and action
+
+## Core workflow
+
+1. A user submits a campaign brief request.
+2. The agent plans whether it needs KB retrieval, a competitive scan, or both.
+3. The agent retrieves relevant internal strategy documents.
+4. The agent optionally runs a competitive scan.
+5. The agent synthesizes a grounded brief.
+6. The agent saves the final output as markdown and JSON.
+
+## Stack
+
+- Python 3.11+
+- LangGraph for agent orchestration
+- Ollama for local generation and embeddings
+- Chroma for local vector storage
+- FastAPI for service endpoints
+- Typer for local CLI execution
+
+## Repository layout
+
+```text
+app/
+data/
+docs/
+tests/
+```
+
+## Local setup
+
+1. Create a virtual environment.
+2. Install dependencies from `pyproject.toml`.
+3. Start Ollama and pull the configured models.
+4. Copy `.env.example` to `.env`.
+5. Ingest the KB.
+6. Run a demo query.
+
+## Current status
+
+This repository is scaffolded with the project structure, KB seed docs, typed models, agent graph skeleton, a Chroma-backed local retrieval layer, and local-first tool stubs. The next step is polishing the retrieval, planning, and synthesis behavior end to end.

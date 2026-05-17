@@ -1,0 +1,12 @@
+README.md
+pyproject.toml
+app/__init__.py
+app/cli.py
+signalbrief.egg-info/PKG-INFO
+signalbrief.egg-info/SOURCES.txt
+signalbrief.egg-info/dependency_links.txt
+signalbrief.egg-info/entry_points.txt
+signalbrief.egg-info/requires.txt
+signalbrief.egg-info/top_level.txt
+tests/test_chunking.py
+tests/test_publish_brief.py
