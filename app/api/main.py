@@ -14,7 +14,7 @@ from app.agents.conversation import handle_follow_up
 from app.agents.graph import build_graph
 from app.agents.prompts import SYSTEM_PROMPT, build_notion_title_prompt
 from app.core.logging import configure_logging
-from app.core.models import AgentState, ChatResponse
+from app.core.models import AgentState, ChatResponse, ConversationTurn
 from app.core.config import get_settings
 from app.services.ollama_client import get_chat_model
 from app.services.session_store import create_session, get_session, save_session
@@ -99,6 +99,28 @@ def chat(payload: dict) -> dict:
         session = get_session(session_id)
         if session is None:
             raise HTTPException(status_code=404, detail="Session not found")
+
+        # If no brief exists yet (e.g. previous turn was a research answer), run the
+        # full pipeline rather than treating this as a follow-up to an existing brief.
+        if session.agent_state.draft_brief is None:
+            t0 = time.perf_counter()
+            graph = build_graph()
+            result = graph.invoke(AgentState(user_query=query).model_dump())
+            agent_state = AgentState.model_validate(result)
+            api_logger.info("POST /chat generate (post-research) total=%.3fs", time.perf_counter() - t0)
+            assistant_message = agent_state.draft_brief or agent_state.final_answer or "Brief generated."
+            session.agent_state = agent_state
+            session.conversation_history.append(ConversationTurn(role="user", content=query, intent="generate_brief"))
+            session.conversation_history.append(ConversationTurn(role="assistant", content=assistant_message, intent="generate_brief"))
+            save_session(session)
+            return ChatResponse(
+                session_id=session.session_id,
+                intent="generate_brief",
+                agent_state=session.agent_state,
+                assistant_message=assistant_message,
+                conversation_history=session.conversation_history,
+            ).model_dump()
+
         t0 = time.perf_counter()
         response = handle_follow_up(session=session, user_message=query)
         save_session(session)
