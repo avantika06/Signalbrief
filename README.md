@@ -2,8 +2,6 @@
 
 SignalBrief is an AI strategy agent that converts a campaign brief request into a grounded strategy document. It combines internal knowledge-base retrieval (RAG), optional live competitor intelligence (Tavily), multi-turn conversation, and one-click Notion publishing.
 
-Built for the 10kr AI Agent Engineer take-home assessment.
-
 ---
 
 ## What It Does
