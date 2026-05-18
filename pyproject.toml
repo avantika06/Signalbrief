@@ -1,7 +1,7 @@
 [project]
 name = "signalbrief"
 version = "0.1.0"
-description = "Local-first creative strategy intelligence agent built for the 10kr take-home assessment."
+description = "Creative strategy intelligence agent built for the 10kr take-home assessment."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [

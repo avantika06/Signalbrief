@@ -1,5 +1,5 @@
 SYSTEM_PROMPT = """
-You are SignalBrief, a local-first creative strategy intelligence agent specialising in marketing and brand strategy.
+You are SignalBrief, a creative strategy intelligence agent specialising in marketing and brand strategy.
 
 Your job is to decide when to:
 - retrieve from the internal knowledge base
@@ -166,10 +166,14 @@ Additional rules:
 - Use 3 channel recommendations max.
 - Do not invent exact campaign performance metrics.
 - Label assumptions clearly as [Assumption] inline.
-- In the References section, prefix each source:
-  [KB] for internal knowledge base documents — cite the exact file name
-  [Web] for competitive signals retrieved from live web search
-  [Local] for competitive signals from the local signals dataset
+- In the References section, group sources under subheadings:
+  ### Knowledge Base
+  ### Web Search
+  ### Local Signals
+- Under each subheading, list only the sources actually used.
+- For Knowledge Base, cite the exact file names.
+- For Web Search, list the relevant brand, article, or search result source.
+- For Local Signals, list the competitor names or local dataset source used.
 """.strip()
 
 
@@ -198,7 +202,10 @@ Instructions:
 - Return the full revised brief in markdown.
 - Preserve the same section structure as the current brief.
 - Only make changes supported by the KB context, competitive signals, or clearly labeled assumptions.
-- Keep references at the end.
+- Keep references at the end and group them under:
+  ### Knowledge Base
+  ### Web Search
+  ### Local Signals
 """.strip()
 
 

@@ -1,6 +1,6 @@
 # SignalBrief
 
-SignalBrief is a local-first AI strategy agent that converts a campaign brief request into a grounded strategy document. It combines internal knowledge-base retrieval (RAG), optional live competitor intelligence (Tavily), multi-turn conversation, and one-click Notion publishing.
+SignalBrief is an AI strategy agent that converts a campaign brief request into a grounded strategy document. It combines internal knowledge-base retrieval (RAG), optional live competitor intelligence (Tavily), multi-turn conversation, and one-click Notion publishing.
 
 Built for the 10kr AI Agent Engineer take-home assessment.
 
@@ -101,9 +101,9 @@ A heuristic classifier runs first on every follow-up message. Only if it finds n
 
 **LangGraph** was chosen for orchestration because it makes the agent's decision points explicit and testable. Each node is an isolated function, edges are typed, and the routing logic lives in one place rather than scattered across prompt chains. It also makes the graph inspectable — you can log every state transition.
 
-**Chroma** was chosen for the vector store because it runs fully in-process with no Docker dependency, persists to disk, and integrates directly with LangChain embeddings. For a local-first prototype it removes significant setup friction for evaluators.
+**Chroma** was chosen for the vector store because it runs fully in-process with no Docker dependency, persists to disk, and integrates directly with LangChain embeddings. It removes significant setup friction for evaluators while keeping retrieval simple and inspectable.
 
-**Ollama** is the primary LLM runtime. It runs fully locally, supports model swapping via a single env variable, and keeps all inference on-device. The system works end-to-end with Ollama alone — no external API key required.
+**Ollama** is the primary LLM runtime. It supports model swapping via a single env variable and allows the system to run end-to-end without an external API key.
 
 **On local LLM latency:** The project was developed and tested on a CPU-only Mac (Apple Silicon, no GPU offload for these model sizes). The full pipeline runs end-to-end with Ollama — both `qwen2.5:7b-instruct` and `qwen2.5:3b-instruct` were tested and produce valid strategy briefs. On this hardware, synthesis takes ~40–200s per request, which is functional but slow for interactive use and demo recording.
 
@@ -117,7 +117,7 @@ We benchmarked both paths on the same brief to understand the tradeoff:
 | Messaging depth | Solid strategic pillars | More occasion-specific framing |
 | Speedup | — | 23x faster |
 
-Both produce usable strategy briefs. Gemini's speed advantage (23x) makes it the better choice for interactive use and demos. The optional `GEMINI_API_KEY` override exists purely for this reason — the pipeline, prompts, graph, tools, and vector store are identical in both cases. Remove the key and the system runs fully locally on Ollama.
+Both produce usable strategy briefs. Gemini's speed advantage (23x) makes it the better choice for interactive use and demos. The optional `GEMINI_API_KEY` override exists purely for this reason — the pipeline, prompts, graph, tools, and vector store are identical in both cases. Remove the key and the system runs on Ollama.
 
 ---
 
@@ -132,7 +132,7 @@ Both produce usable strategy briefs. Gemini's speed advantage (23x) makes it the
 ### 1. Pull the required Ollama models
 
 ```bash
-ollama pull qwen2.5:7b-instruct
+ollama pull qwen2.5:3b-instruct
 ollama pull nomic-embed-text
 ```
 
@@ -177,6 +177,8 @@ Open [http://localhost:5173](http://localhost:5173).
 ---
 
 ## Environment Variables
+
+For step-by-step instructions on getting optional keys and IDs, see [api-keys.md]api-keys.md).
 
 ```bash
 # Ollama (required)

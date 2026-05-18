@@ -10,7 +10,7 @@ def ingest_kb() -> dict[str, int | str]:
     """
     Embed KB chunks and upsert them into Chroma.
 
-    This is intentionally simple and fully local.
+    This is intentionally simple and easy to inspect.
     """
     settings = get_settings()
     chunks = build_kb_chunks()

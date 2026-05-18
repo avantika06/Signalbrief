@@ -80,7 +80,7 @@ def planner_node(state: dict) -> dict:
 def retrieve_node(state: dict) -> dict:
     t0 = _t()
     current = AgentState.model_validate(state)
-    if current.route_choice in {"retrieve_only", "retrieve_and_scan"}:
+    if current.route_choice in {"retrieve_only", "retrieve_and_scan", "research"}:
         current.retrieved_context = retrieve_context(current.user_query)
     elapsed = round(_t() - t0, 3)
     current.step_timings["retrieve"] = elapsed

@@ -82,7 +82,7 @@ export default function App() {
         <div className="top-bar__brand">
           <span className="top-bar__logo">◆</span>
           <span className="top-bar__name">SignalBrief</span>
-          <span className="top-bar__tag">Local-first strategy intelligence</span>
+          <span className="top-bar__tag">Strategy intelligence agent</span>
         </div>
         {sessionId && (
           <span className="top-bar__session">
