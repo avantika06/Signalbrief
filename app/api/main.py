@@ -43,6 +43,18 @@ app.add_middleware(
 )
 
 
+_FOLLOW_UP_SIGNALS = (
+    "revise", "rewrite", "adapt", "change", "make this", "for a", "reframe", "update the brief",
+    "evidence", "source", "what informed", "support", "reference", "show me", "where does", "based on",
+    "why", "how did you", "explain", "reasoning", "what's the logic", "rationale", "justify",
+)
+
+
+def _is_follow_up_intent(message: str) -> bool:
+    lower = message.lower()
+    return any(s in lower for s in _FOLLOW_UP_SIGNALS)
+
+
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
@@ -100,32 +112,35 @@ def chat(payload: dict) -> dict:
         if session is None:
             raise HTTPException(status_code=404, detail="Session not found")
 
-        # If no brief exists yet (e.g. previous turn was a research answer), run the
-        # full pipeline rather than treating this as a follow-up to an existing brief.
-        if session.agent_state.draft_brief is None:
+        # Only treat as a follow-up when there is an existing brief AND the message
+        # clearly signals revision, evidence, or explanation intent.  Everything else
+        # (research questions, new brief requests, ambiguous messages) runs the full
+        # pipeline so the planner can route it correctly.
+        is_follow_up = session.agent_state.draft_brief is not None and _is_follow_up_intent(query)
+        if is_follow_up:
             t0 = time.perf_counter()
-            graph = build_graph()
-            result = graph.invoke(AgentState(user_query=query).model_dump())
-            agent_state = AgentState.model_validate(result)
-            api_logger.info("POST /chat generate (post-research) total=%.3fs", time.perf_counter() - t0)
-            assistant_message = agent_state.draft_brief or agent_state.final_answer or "Brief generated."
-            session.agent_state = agent_state
-            session.conversation_history.append(ConversationTurn(role="user", content=query, intent="generate_brief"))
-            session.conversation_history.append(ConversationTurn(role="assistant", content=assistant_message, intent="generate_brief"))
+            response = handle_follow_up(session=session, user_message=query)
             save_session(session)
-            return ChatResponse(
-                session_id=session.session_id,
-                intent="generate_brief",
-                agent_state=session.agent_state,
-                assistant_message=assistant_message,
-                conversation_history=session.conversation_history,
-            ).model_dump()
+            api_logger.info("POST /chat follow-up total=%.3fs intent=%s", time.perf_counter() - t0, response.intent)
+            return response.model_dump()
 
         t0 = time.perf_counter()
-        response = handle_follow_up(session=session, user_message=query)
+        graph = build_graph()
+        result = graph.invoke(AgentState(user_query=query).model_dump())
+        agent_state = AgentState.model_validate(result)
+        api_logger.info("POST /chat pipeline (session) total=%.3fs", time.perf_counter() - t0)
+        assistant_message = agent_state.draft_brief or agent_state.final_answer or "Brief generated."
+        session.agent_state = agent_state
+        session.conversation_history.append(ConversationTurn(role="user", content=query, intent="generate_brief"))
+        session.conversation_history.append(ConversationTurn(role="assistant", content=assistant_message, intent="generate_brief"))
         save_session(session)
-        api_logger.info("POST /chat follow-up total=%.3fs intent=%s", time.perf_counter() - t0, response.intent)
-        return response.model_dump()
+        return ChatResponse(
+            session_id=session.session_id,
+            intent="generate_brief",
+            agent_state=session.agent_state,
+            assistant_message=assistant_message,
+            conversation_history=session.conversation_history,
+        ).model_dump()
 
     t0 = time.perf_counter()
     graph = build_graph()

@@ -9,7 +9,7 @@ Built for the 10kr AI Agent Engineer take-home assessment.
 ## What It Does
 
 1. A user submits a request — a campaign brief, a research question, or a meta question.
-2. The LLM planner classifies the request and routes it through a conditional graph:
+2. A heuristic planner classifies the request and routes it through a conditional graph:
    - **Research question** live web search → direct answer
    - **Brief with competitor context** → KB retrieval + live competitive scan → structured brief
    - **Brief without competitor context** → KB retrieval only → structured brief
@@ -38,9 +38,10 @@ START → intake → planner
 
 The graph uses `add_conditional_edges` throughout — routing is real branching, not a linear chain. Each exit point is distinct and only the nodes required for that route are executed.
 
-### Planner (LLM-based routing)
+### Planner (Heuristic Routing)
 
-The planner sends the user query to the LLM with a structured prompt and expects a JSON response containing a `route` and a `rationale`. The LLM reasons about the request and chooses one of five routes:
+The planner uses lightweight keyword-based routing to choose one of the available graph paths. This keeps the first step fast and avoids paying for an extra model call before synthesis.
+An earlier LLM-based planner was tested during development, but it added noticeable latency on the available hardware, so routing was moved to a deterministic planner while keeping the higher-value reasoning work in synthesis and follow-up generation.
 
 - `research` — a marketing research question (brand positioning, market size, benchmarks, trends); runs Tavily with the raw query and returns a direct answer, not a brief
 - `retrieve_and_scan` — a brief request that also needs live competitor or market context
@@ -48,7 +49,7 @@ The planner sends the user query to the LLM with a structured prompt and expects
 - `respond_directly` — a meta or conversational question about SignalBrief itself
 - `out_of_scope` — anything outside marketing strategy, or a detected prompt injection attempt; returns a fixed guardrail message without calling the LLM
 
-If the LLM call fails or returns unparseable output, the planner falls back to `retrieve_only` and logs the error. The rationale is surfaced in the UI as an agent trace badge on every response.
+The chosen route is surfaced in the UI as an agent trace badge on every response.
 
 ### Chain-of-Thought Synthesis
 
@@ -85,7 +86,7 @@ A heuristic classifier runs first on every follow-up message. Only if it finds n
 | Layer | Technology |
 |---|---|
 | Agent orchestration | LangGraph (conditional edges) |
-| LLM — local | Ollama `qwen2.5:7b-instruct` |
+| LLM — default | Ollama `qwen2.5:3b-instruct` |
 | LLM — cloud (optional) | Gemini 2.5 Flash Lite via `langchain-google-genai` |
 | Embeddings | Ollama `nomic-embed-text` |
 | Vector store | Chroma (local) |
@@ -103,9 +104,9 @@ A heuristic classifier runs first on every follow-up message. Only if it finds n
 
 **Chroma** was chosen for the vector store because it runs fully in-process with no Docker dependency, persists to disk, and integrates directly with LangChain embeddings. It removes significant setup friction for evaluators while keeping retrieval simple and inspectable.
 
-**Ollama** is the primary LLM runtime. It supports model swapping via a single env variable and allows the system to run end-to-end without an external API key.
+**Ollama** is the default LLM runtime. It supports model swapping via a single env variable and allows the system to run end-to-end without an external API key.
 
-**On local LLM latency:** The project was developed and tested on a CPU-only Mac (Apple Silicon, no GPU offload for these model sizes). The full pipeline runs end-to-end with Ollama — both `qwen2.5:7b-instruct` and `qwen2.5:3b-instruct` were tested and produce valid strategy briefs. On this hardware, synthesis takes ~40–200s per request, which is functional but slow for interactive use and demo recording.
+**On local LLM latency:** The project was developed and tested on a CPU-only Mac (Apple Silicon, no GPU offload for these model sizes). Development started with `qwen2.5:7b-instruct`, but the system latency was too high for the available hardware, so the default was changed to `qwen2.5:3b-instruct`. Ollama remains the default runtime, while Gemini is available as an optional faster path for testing and demo recording.
 
 We benchmarked both paths on the same brief to understand the tradeoff:
 
@@ -117,7 +118,7 @@ We benchmarked both paths on the same brief to understand the tradeoff:
 | Messaging depth | Solid strategic pillars | More occasion-specific framing |
 | Speedup | — | 23x faster |
 
-Both produce usable strategy briefs. Gemini's speed advantage (23x) makes it the better choice for interactive use and demos. The optional `GEMINI_API_KEY` override exists purely for this reason — the pipeline, prompts, graph, tools, and vector store are identical in both cases. Remove the key and the system runs on Ollama.
+Both produce usable strategy briefs. Gemini's speed advantage makes it the better choice for faster testing and demos. The optional `GEMINI_API_KEY` override exists for this reason, while Ollama remains the default path for normal runs.
 
 ---
 
@@ -178,11 +179,11 @@ Open [http://localhost:5173](http://localhost:5173).
 
 ## Environment Variables
 
-For step-by-step instructions on getting optional keys and IDs, see [api-keys.md]api-keys.md).
+For step-by-step instructions on getting optional keys and IDs, see [api-keys.md](api-keys.md).
 
 ```bash
 # Ollama (required)
-OLLAMA_CHAT_MODEL=qwen2.5:7b-instruct
+OLLAMA_CHAT_MODEL=qwen2.5:3b-instruct
 OLLAMA_EMBED_MODEL=nomic-embed-text
 OLLAMA_BASE_URL=http://localhost:11434
 
@@ -219,7 +220,7 @@ All optional integrations degrade gracefully:
 .venv/bin/python -m pytest tests/ -v
 ```
 
-17 tests across 5 files covering: LLM planner routing (including fallback on error and invalid JSON), grounding check, heuristic follow-up classifier, KB chunking, and filename slugification.
+17 tests across 5 files covering: heuristic planner routing, grounding check, heuristic follow-up classifier, KB chunking, and filename slugification.
 
 ---
 
@@ -247,6 +248,6 @@ All optional integrations degrade gracefully:
 
 ## Known Limitations
 
-- **Local LLM latency**: On CPU-only hardware, `qwen2.5:7b-instruct` takes ~40–200s per LLM call. With both the planner and synthesis now making model calls, a full pipeline run takes ~80–400s locally. Architecture overhead is ~2.5s — the model is ~95%+ of total time. See the Stack Decisions section for a full comparison and the rationale for the optional Gemini override.
+- **Ollama latency on CPU-only hardware**: The project started on `qwen2.5:7b-instruct`, but generation time was too high on the available machine, so the default was changed to `qwen2.5:3b-instruct`. Even after that change, synthesis remains the main latency bottleneck. Gemini is kept as an optional faster testing path, while Ollama remains the default runtime.
 - **Session persistence**: Sessions are held in memory. Restarting the server loses sessions; the frontend handles this gracefully by retrying as a fresh request.
 - **Intake parsing**: The intake node passes the raw query through without structured extraction. Brand, audience, and region are handled implicitly by the LLM during synthesis rather than explicitly parsed upstream.
