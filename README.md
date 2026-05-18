@@ -8,12 +8,14 @@ Built for the 10kr AI Agent Engineer take-home assessment.
 
 ## What It Does
 
-1. A user submits a campaign brief request (e.g. "Launch strategy for a premium non-alcoholic spirits brand entering the US market").
-2. The agent classifies the request and routes it through a conditional graph:
-   - If the request mentions competitors, market signals, or a launch — it runs **KB retrieval + live competitive scan**.
-   - If it's a general strategy question — it runs **KB retrieval only**.
-   - If it's a meta question ("what can you do?") — it **responds directly** without touching synthesis.
-3. The agent synthesizes a grounded strategy brief using retrieved KB chunks and competitor signals as context.
+1. A user submits a request — a campaign brief, a research question, or a meta question.
+2. The LLM planner classifies the request and routes it through a conditional graph:
+   - **Research question** live web search → direct answer
+   - **Brief with competitor context** → KB retrieval + live competitive scan → structured brief
+   - **Brief without competitor context** → KB retrieval only → structured brief
+   - **Meta question** ("What can you do?") → direct response, no retrieval
+   - **Out of scope** → guardrail response, no model call
+3. The agent synthesises a grounded strategy brief using a Chain-of-Thought step — it maps evidence to sources before writing each section.
 4. The user can ask follow-up questions (revise, explain reasoning, show evidence) — classified by a heuristic-first intent classifier.
 5. When the brief is ready, the user clicks **Write to Notion** — the agent generates a professional title and publishes.
 
@@ -25,23 +27,39 @@ Built for the 10kr AI Agent Engineer take-home assessment.
 
 ```
 START → intake → planner
-                   ├── respond_directly → direct_response → END
+                   ├── respond_directly / out_of_scope → direct_response → END
                    └── retrieve
+                            ├── (research)          → competitive_scan → research_answer → END
                             ├── (retrieve_and_scan) → competitive_scan → synthesis
-                            └── (retrieve_only) ──────────────────────→ synthesis
-                                                                            ↓
-                                                               grounding_check → publish → final_response → END
+                            └── (retrieve_only) ────────────────────→ synthesis
+                                                                           ↓
+                                                              grounding_check → publish → final_response → END
 ```
 
-The graph uses `add_conditional_edges` — routing is real branching, not a linear chain. `respond_directly` exits before synthesis runs.
+The graph uses `add_conditional_edges` throughout — routing is real branching, not a linear chain. Each exit point is distinct and only the nodes required for that route are executed.
 
-### Planner (Heuristic, Not LLM)
+### Planner (LLM-based routing)
 
-The planner uses keyword matching rather than an LLM call. This is a deliberate latency tradeoff: an LLM planner adds ~3–8s of overhead per request for a classification task that heuristics handle with near-identical accuracy on the expected input distribution.
+The planner sends the user query to the LLM with a structured prompt and expects a JSON response containing a `route` and a `rationale`. The LLM reasons about the request and chooses one of five routes:
 
-- Contains `competitor / market / signals / launch / trend / landscape` → `retrieve_and_scan`
-- Contains `what can you do / how does this work / what is signalbrief` → `respond_directly`
-- Default → `retrieve_only`
+- `research` — a marketing research question (brand positioning, market size, benchmarks, trends); runs Tavily with the raw query and returns a direct answer, not a brief
+- `retrieve_and_scan` — a brief request that also needs live competitor or market context
+- `retrieve_only` — a brief request that can be grounded from the internal KB alone
+- `respond_directly` — a meta or conversational question about SignalBrief itself
+- `out_of_scope` — anything outside marketing strategy, or a detected prompt injection attempt; returns a fixed guardrail message without calling the LLM
+
+If the LLM call fails or returns unparseable output, the planner falls back to `retrieve_only` and logs the error. The rationale is surfaced in the UI as an agent trace badge on every response.
+
+### Chain-of-Thought Synthesis
+
+Before writing each brief section the synthesis prompt requires an `## Evidence Summary` step — 3–5 bullets mapping each key insight to its KB source or competitive signal. This grounds every recommendation before it is written and makes the reasoning visible in the output. Claims unsupported by retrieved evidence are labelled `[Assumption]` inline.
+
+### Guardrails
+
+Two layers of protection:
+
+- **Scope guardrail** — the planner routes anything outside marketing strategy to `out_of_scope`, which returns a fixed templated response without touching the LLM or KB.
+- **Prompt injection protection** — the system prompt and planner prompt both explicitly instruct the model to ignore embedded instructions, role-change requests, or jailbreak attempts in user content or retrieved documents.
 
 ### Follow-up Classification
 
@@ -68,13 +86,38 @@ A heuristic classifier runs first on every follow-up message. Only if it finds n
 |---|---|
 | Agent orchestration | LangGraph (conditional edges) |
 | LLM — local | Ollama `qwen2.5:7b-instruct` |
-| LLM — cloud (optional) | Gemini 2.0 Flash via `langchain-google-genai` |
+| LLM — cloud (optional) | Gemini 2.5 Flash Lite via `langchain-google-genai` |
 | Embeddings | Ollama `nomic-embed-text` |
-| Vector store | Chroma (local, no Docker) |
+| Vector store | Chroma (local) |
 | Backend | FastAPI + Uvicorn |
 | Frontend | React + Vite + TypeScript |
 | Competitor signals | Tavily (live web search, falls back to local JSON) |
 | Publishing | Notion API (manual, user-triggered) |
+| Observability | LangSmith (optional, env-var activated) |
+
+---
+
+## Stack Decisions
+
+**LangGraph** was chosen for orchestration because it makes the agent's decision points explicit and testable. Each node is an isolated function, edges are typed, and the routing logic lives in one place rather than scattered across prompt chains. It also makes the graph inspectable — you can log every state transition.
+
+**Chroma** was chosen for the vector store because it runs fully in-process with no Docker dependency, persists to disk, and integrates directly with LangChain embeddings. For a local-first prototype it removes significant setup friction for evaluators.
+
+**Ollama** is the primary LLM runtime. It runs fully locally, supports model swapping via a single env variable, and keeps all inference on-device. The system works end-to-end with Ollama alone — no external API key required.
+
+**On local LLM latency:** The project was developed and tested on a CPU-only Mac (Apple Silicon, no GPU offload for these model sizes). The full pipeline runs end-to-end with Ollama — both `qwen2.5:7b-instruct` and `qwen2.5:3b-instruct` were tested and produce valid strategy briefs. On this hardware, synthesis takes ~40–200s per request, which is functional but slow for interactive use and demo recording.
+
+We benchmarked both paths on the same brief to understand the tradeoff:
+
+| | Ollama `qwen2.5:7b-instruct` | Gemini `2.0-flash` |
+|---|---|---|
+| Total latency | ~202s | ~8.6s |
+| Brief structure | Complete, well-organised | Complete, well-organised |
+| Competitor specificity | Broader category-level signals | Named specific brands (Ghia, Aplós, Lyre's) |
+| Messaging depth | Solid strategic pillars | More occasion-specific framing |
+| Speedup | — | 23x faster |
+
+Both produce usable strategy briefs. Gemini's speed advantage (23x) makes it the better choice for interactive use and demos. The optional `GEMINI_API_KEY` override exists purely for this reason — the pipeline, prompts, graph, tools, and vector store are identical in both cases. Remove the key and the system runs fully locally on Ollama.
 
 ---
 
@@ -153,12 +196,18 @@ TAVILY_API_KEY=tvly-...
 ENABLE_NOTION=true
 NOTION_API_KEY=secret_...
 NOTION_DATABASE_ID=<32-char page ID from your Notion page URL>
+
+# LangSmith (optional — LLM observability)
+LANGCHAIN_TRACING_V2=true
+LANGCHAIN_API_KEY=ls__...
+LANGCHAIN_PROJECT=signalbrief
 ```
 
 All optional integrations degrade gracefully:
 - No Tavily key → uses `data/signals/signals.json` (local fallback)
 - No Notion key → "Write to Notion" button is hidden
 - No Gemini key → uses Ollama (default)
+- No LangSmith key → tracing is skipped; no impact on behaviour
 
 ---
 
@@ -168,7 +217,7 @@ All optional integrations degrade gracefully:
 .venv/bin/python -m pytest tests/ -v
 ```
 
-14 tests across 5 files covering: planner routing, grounding check, heuristic follow-up classifier, KB chunking, and filename slugification.
+17 tests across 5 files covering: LLM planner routing (including fallback on error and invalid JSON), grounding check, heuristic follow-up classifier, KB chunking, and filename slugification.
 
 ---
 
@@ -196,6 +245,6 @@ All optional integrations degrade gracefully:
 
 ## Known Limitations
 
-- **Synthesis latency**: Local `qwen2.5:7b-instruct` takes ~40–45s per synthesis. The model is ~95% of total pipeline time — architecture overhead is ~2.5s. Switching to `llama3.2:3b` or enabling the Gemini integration reduces this significantly.
+- **Local LLM latency**: On CPU-only hardware, `qwen2.5:7b-instruct` takes ~40–200s per LLM call. With both the planner and synthesis now making model calls, a full pipeline run takes ~80–400s locally. Architecture overhead is ~2.5s — the model is ~95%+ of total time. See the Stack Decisions section for a full comparison and the rationale for the optional Gemini override.
 - **Session persistence**: Sessions are held in memory. Restarting the server loses sessions; the frontend handles this gracefully by retrying as a fresh request.
-- **Intake parsing**: The intake node currently passes the raw query through. Brand, audience, and region are extracted implicitly by the LLM during synthesis rather than explicitly structured.
+- **Intake parsing**: The intake node passes the raw query through without structured extraction. Brand, audience, and region are handled implicitly by the LLM during synthesis rather than explicitly parsed upstream.

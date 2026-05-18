@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 
 from fastapi import FastAPI
@@ -21,6 +22,16 @@ from app.tools.adapters.notion_adapter import create_notion_page
 
 configure_logging()
 api_logger = logging.getLogger(__name__)
+
+# Push LangSmith vars into os.environ so LangChain's tracer picks them up.
+# pydantic-settings reads .env into the model but does not call os.putenv.
+_settings = get_settings()
+if _settings.langchain_tracing_v2:
+    os.environ.setdefault("LANGCHAIN_TRACING_V2", _settings.langchain_tracing_v2)
+if _settings.langchain_api_key:
+    os.environ.setdefault("LANGCHAIN_API_KEY", _settings.langchain_api_key)
+if _settings.langchain_project:
+    os.environ.setdefault("LANGCHAIN_PROJECT", _settings.langchain_project)
 
 app = FastAPI(title="SignalBrief API")
 app.add_middleware(

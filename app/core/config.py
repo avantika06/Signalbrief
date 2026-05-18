@@ -33,9 +33,9 @@ class Settings(BaseSettings):
     notion_api_key: str | None = None
     notion_database_id: str | None = None
 
-    langfuse_public_key: str | None = None
-    langfuse_secret_key: str | None = None
-    langfuse_host: str | None = None
+    langchain_tracing_v2: str | None = None
+    langchain_api_key: str | None = None
+    langchain_project: str | None = None
 
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
 

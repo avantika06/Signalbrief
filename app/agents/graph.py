@@ -10,20 +10,27 @@ from app.agents.nodes import (
     intake_node,
     planner_node,
     publish_node,
+    research_answer_node,
     retrieve_node,
     synthesis_node,
 )
 
 
 def _route_after_planner(state: dict) -> str:
-    if state.get("route_choice") == "respond_directly":
+    if state.get("route_choice") in {"respond_directly", "out_of_scope"}:
         return "direct_response"
     return "retrieve"
 
 
 def _route_after_retrieve(state: dict) -> str:
-    if state.get("route_choice") == "retrieve_and_scan":
+    if state.get("route_choice") in {"retrieve_and_scan", "research"}:
         return "competitive_scan"
+    return "synthesis"
+
+
+def _route_after_scan(state: dict) -> str:
+    if state.get("route_choice") == "research":
+        return "research_answer"
     return "synthesis"
 
 
@@ -39,6 +46,7 @@ def build_graph():
     graph.add_node("publish", publish_node)
     graph.add_node("final_response", final_response_node)
     graph.add_node("direct_response", direct_response_node)
+    graph.add_node("research_answer", research_answer_node)
 
     graph.add_edge(START, "intake")
     graph.add_edge("intake", "planner")
@@ -55,7 +63,12 @@ def build_graph():
         "synthesis": "synthesis",
     })
 
-    graph.add_edge("competitive_scan", "synthesis")
+    graph.add_conditional_edges("competitive_scan", _route_after_scan, {
+        "research_answer": "research_answer",
+        "synthesis": "synthesis",
+    })
+
+    graph.add_edge("research_answer", END)
     graph.add_edge("synthesis", "grounding_check")
     graph.add_edge("grounding_check", "publish")
     graph.add_edge("publish", "final_response")

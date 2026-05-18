@@ -78,10 +78,7 @@ def classify_follow_up(user_message: str, session: SessionData) -> FollowUpDecis
             model = get_chat_model()
             llm_start = time.perf_counter()
             response = model.invoke(
-                [
-                    SystemMessage(content=SYSTEM_PROMPT),
-                    HumanMessage(content=prompt),
-                ]
+                [SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)]
             )
             logger.info("classify_follow_up llm_invoke finished in %.2fs", time.perf_counter() - llm_start)
             text = response.content if isinstance(response.content, str) else str(response.content)
@@ -140,11 +137,15 @@ def _revise_brief(agent_state: AgentState, user_message: str, retrieved_context:
             retrieved_context=retrieved_context,
             competitive_signals=competitive_signals,
         )
-        model = get_chat_model()
-        llm_start = time.perf_counter()
-        response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
-        logger.info("_revise_brief llm_invoke finished in %.2fs", time.perf_counter() - llm_start)
-        return response.content if isinstance(response.content, str) else str(response.content)
+        try:
+            model = get_chat_model()
+            llm_start = time.perf_counter()
+            response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
+            logger.info("_revise_brief llm_invoke finished in %.2fs", time.perf_counter() - llm_start)
+            return response.content if isinstance(response.content, str) else str(response.content)
+        except Exception:
+            logger.exception("_revise_brief model call failed.")
+            return "Brief revision failed. The model is temporarily unavailable — please try again shortly."
 
 
 def _show_evidence(agent_state: AgentState, user_message: str, retrieved_context: str, competitive_signals: str) -> str:
@@ -155,11 +156,15 @@ def _show_evidence(agent_state: AgentState, user_message: str, retrieved_context
             retrieved_context=retrieved_context,
             competitive_signals=competitive_signals,
         )
-        model = get_chat_model()
-        llm_start = time.perf_counter()
-        response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
-        logger.info("_show_evidence llm_invoke finished in %.2fs", time.perf_counter() - llm_start)
-        return response.content if isinstance(response.content, str) else str(response.content)
+        try:
+            model = get_chat_model()
+            llm_start = time.perf_counter()
+            response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
+            logger.info("_show_evidence llm_invoke finished in %.2fs", time.perf_counter() - llm_start)
+            return response.content if isinstance(response.content, str) else str(response.content)
+        except Exception:
+            logger.exception("_show_evidence model call failed.")
+            return "Evidence lookup failed. The model is temporarily unavailable — please try again shortly."
 
 
 def _explain_reasoning(
@@ -175,8 +180,12 @@ def _explain_reasoning(
             retrieved_context=retrieved_context,
             competitive_signals=competitive_signals,
         )
-        model = get_chat_model()
-        llm_start = time.perf_counter()
-        response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
-        logger.info("_explain_reasoning llm_invoke finished in %.2fs", time.perf_counter() - llm_start)
-        return response.content if isinstance(response.content, str) else str(response.content)
+        try:
+            model = get_chat_model()
+            llm_start = time.perf_counter()
+            response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
+            logger.info("_explain_reasoning llm_invoke finished in %.2fs", time.perf_counter() - llm_start)
+            return response.content if isinstance(response.content, str) else str(response.content)
+        except Exception:
+            logger.exception("_explain_reasoning model call failed.")
+            return "Reasoning explanation failed. The model is temporarily unavailable — please try again shortly."

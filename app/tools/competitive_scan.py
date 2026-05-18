@@ -10,10 +10,13 @@ from app.core.models import ParsedRequest
 logger = logging.getLogger(__name__)
 
 
-def _signals_from_tavily(user_query: str) -> list[dict]:
+def _signals_from_tavily(user_query: str, research_mode: bool = False) -> list[dict]:
     from app.tools.adapters.tavily_adapter import tavily_search
 
-    search_query = f"competitor marketing strategy campaign {user_query[:120]}"
+    if research_mode:
+        search_query = user_query[:200]
+    else:
+        search_query = f"competitor marketing strategy campaign {user_query[:120]}"
     results = tavily_search(search_query, max_results=4)
 
     signals = []
@@ -39,13 +42,17 @@ def _signals_from_local() -> list[dict]:
     return data.get("signals", [])
 
 
-def run_competitive_scan(parsed_request: ParsedRequest | None, user_query: str) -> list[dict]:
+def run_competitive_scan(
+    parsed_request: ParsedRequest | None,
+    user_query: str,
+    research_mode: bool = False,
+) -> list[dict]:
     del parsed_request
     settings = get_settings()
 
     if settings.enable_tavily and settings.tavily_api_key:
         try:
-            signals = _signals_from_tavily(user_query)
+            signals = _signals_from_tavily(user_query, research_mode=research_mode)
             logger.info("competitive_scan(tavily) returned %s signals", len(signals))
             return signals
         except Exception:

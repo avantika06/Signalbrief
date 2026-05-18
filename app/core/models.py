@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import BaseModel, Field
 
 
-RouteChoice = Literal["retrieve_only", "retrieve_and_scan", "respond_directly"]
+RouteChoice = Literal["retrieve_only", "retrieve_and_scan", "respond_directly", "out_of_scope", "research"]
 FollowUpIntent = Literal["generate_brief", "revise_brief", "show_evidence", "explain_reasoning"]
 
 

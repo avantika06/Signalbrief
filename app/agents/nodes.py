@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+import json
 import logging
 from pathlib import Path
 import time
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from app.agents.prompts import SYSTEM_PROMPT, build_direct_response_prompt, build_synthesis_prompt
+from app.agents.prompts import (
+    SYSTEM_PROMPT,
+    build_direct_response_prompt,
+    build_planner_prompt,
+    build_research_answer_prompt,
+    build_synthesis_prompt,
+)
 from app.core.models import AgentState, CompetitiveSignal, OutputPaths, ParsedRequest
 from app.kb.retriever import retrieve_context
 from app.services.ollama_client import get_chat_model
@@ -34,26 +41,39 @@ def intake_node(state: dict) -> dict:
 def planner_node(state: dict) -> dict:
     t0 = _t()
     current = AgentState.model_validate(state)
-    query = current.user_query.lower()
+    prompt = build_planner_prompt(current.user_query)
 
-    scan_signals = ("competitor", "competitive", "market", "trend", "signals", "landscape", "launch")
-    direct_response_signals = ("what can you do", "how does this work", "what is signalbrief", "help me understand")
+    try:
+        model = get_chat_model()
+        llm_start = _t()
+        response = model.invoke([HumanMessage(content=prompt)])
+        llm_elapsed = round(_t() - llm_start, 3)
+        current.step_timings["planner_llm"] = llm_elapsed
 
-    if any(s in query for s in direct_response_signals):
-        current.route_choice = "respond_directly"
-        current.planner_rationale = "The request is meta or conversational and does not need KB retrieval or tool use."
-    elif any(s in query for s in scan_signals):
-        current.route_choice = "retrieve_and_scan"
-        current.planner_rationale = (
-            "The request asks for strategy guidance plus competitor or market context, so both KB retrieval and "
-            "competitive scan are useful."
-        )
-    else:
+        content = response.content if isinstance(response.content, str) else str(response.content)
+        content = content.strip()
+        if content.startswith("```"):
+            content = "\n".join(content.split("\n")[1:]).rstrip("` \n")
+
+        parsed = json.loads(content)
+        route = parsed.get("route", "retrieve_only")
+        rationale = parsed.get("rationale", "")
+
+        if route not in {"respond_directly", "retrieve_only", "retrieve_and_scan", "out_of_scope", "research"}:
+            logger.warning("planner returned unknown route=%r — defaulting to retrieve_only", route)
+            route = "retrieve_only"
+            rationale = f"Unrecognised route in LLM response — defaulting to retrieve_only."
+
+        current.route_choice = route
+        current.planner_rationale = rationale
+
+    except Exception:
+        logger.exception("Planner LLM call failed — falling back to retrieve_only.")
         current.route_choice = "retrieve_only"
-        current.planner_rationale = "The request can be grounded using the internal strategy KB without a scan."
+        current.planner_rationale = "Planner fallback: defaulted to retrieve_only after LLM error."
 
     current.step_timings["planner"] = round(_t() - t0, 3)
-    logger.info("planner route=%s", current.route_choice)
+    logger.info("planner route=%s rationale=%r", current.route_choice, current.planner_rationale)
     return current.model_dump()
 
 
@@ -73,7 +93,11 @@ def competitive_scan_node(state: dict) -> dict:
     current = AgentState.model_validate(state)
     current.competitive_signals = [
         CompetitiveSignal.model_validate(item)
-        for item in run_competitive_scan(current.parsed_request, current.user_query)
+        for item in run_competitive_scan(
+            current.parsed_request,
+            current.user_query,
+            research_mode=(current.route_choice == "research"),
+        )
     ]
     elapsed = round(_t() - t0, 3)
     current.step_timings["competitive_scan"] = elapsed
@@ -84,6 +108,16 @@ def competitive_scan_node(state: dict) -> dict:
 def direct_response_node(state: dict) -> dict:
     t0 = _t()
     current = AgentState.model_validate(state)
+
+    if current.route_choice == "out_of_scope":
+        current.final_answer = (
+            "SignalBrief only answers questions related to marketing strategy, brand positioning, "
+            "campaign planning, audience segmentation, channel mix, and competitive intelligence. "
+            "Please ask a question in one of those areas and I'll do my best to help."
+        )
+        current.step_timings["direct_response"] = round(_t() - t0, 3)
+        return current.model_dump()
+
     prompt = build_direct_response_prompt(current.user_query)
     try:
         model = get_chat_model()
@@ -175,14 +209,56 @@ def publish_node(state: dict) -> dict:
         current.step_timings["publish"] = round(_t() - t0, 3)
         return current.model_dump()
 
-    paths = publish_brief(current.user_query, current.draft_brief)
-    current.output_paths = OutputPaths(
-        markdown_path=str(Path(paths["markdown_path"])),
-        json_path=str(Path(paths["json_path"])),
-        notion_url=paths.get("notion_url"),
-    )
+    try:
+        paths = publish_brief(current.user_query, current.draft_brief)
+        current.output_paths = OutputPaths(
+            markdown_path=str(Path(paths["markdown_path"])),
+            json_path=str(Path(paths["json_path"])),
+            notion_url=paths.get("notion_url"),
+        )
+        logger.info("publish markdown=%s", current.output_paths.markdown_path)
+    except Exception:
+        logger.exception("publish_node failed — brief could not be saved to disk.")
+        current.grounding_notes = list(current.grounding_notes or []) + [
+            "Brief could not be saved: publish tool failed."
+        ]
+
     current.step_timings["publish"] = round(_t() - t0, 3)
-    logger.info("publish markdown=%s", current.output_paths.markdown_path)
+    return current.model_dump()
+
+
+def research_answer_node(state: dict) -> dict:
+    t0 = _t()
+    current = AgentState.model_validate(state)
+
+    retrieved_context = "\n\n".join(
+        f"{chunk.source}: {chunk.content[:450]}" for chunk in current.retrieved_context
+    ) or "No KB context available."
+
+    competitive_signals = "\n\n".join(
+        f"{s.competitor}: {s.theme}; channels={', '.join(s.channel_usage)}; angle={s.creative_angle}; takeaway={s.takeaway}"
+        for s in current.competitive_signals
+    ) or "No competitive signals available."
+
+    prompt = build_research_answer_prompt(
+        user_query=current.user_query,
+        retrieved_context=retrieved_context,
+        competitive_signals=competitive_signals,
+    )
+
+    try:
+        model = get_chat_model()
+        llm_start = _t()
+        response = model.invoke([SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=prompt)])
+        llm_elapsed = round(_t() - llm_start, 3)
+        current.final_answer = response.content if isinstance(response.content, str) else str(response.content)
+        current.step_timings["research_answer_llm"] = llm_elapsed
+        logger.info("research_answer llm=%.3fs", llm_elapsed)
+    except Exception:
+        logger.exception("research_answer_node model call failed.")
+        current.final_answer = "Research answer generation failed. Please try rephrasing your question."
+
+    current.step_timings["research_answer"] = round(_t() - t0, 3)
     return current.model_dump()
 
 

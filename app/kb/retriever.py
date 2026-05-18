@@ -5,7 +5,7 @@ from app.services.ollama_client import get_embedding_model
 from app.services.vector_store import get_or_create_collection
 
 
-def retrieve_context(query: str, top_k: int = 2) -> list[RetrievedChunk]:
+def retrieve_context(query: str, top_k: int = 5) -> list[RetrievedChunk]:
     """Retrieve the top-k semantically similar KB chunks from Chroma."""
     collection = get_or_create_collection()
     embedding_model = get_embedding_model()
